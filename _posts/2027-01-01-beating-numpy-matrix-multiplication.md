@@ -396,11 +396,11 @@ Now NumPy and OpenBLAS does this as well but they have to support every hardware
 <div class="mm-code-box" id="microkernel-figure-code"></div>
 </div>
 
-### Blocking loops and packing
+### Blocking Loops and Packing
 
-It's time to pack this crap into the registers. Matrix multiplication is memory bound. When `N=4096` each `float32` matrix is `64MB`. This is too large for my CPU's cache. My P-core has a L1 cache of `48KB` and `3MB` L2. The loops tile the data so it fits into our microkernel.
+It's time to pack this crap into cache-friendly buffers. Naive matrix multiplication is memory bound. When `N=4096` each `float32` matrix is `64MB`. This is too large for my CPU's cache. My P-core has a L1 cache of `48KB` and `3MB` L2. The loops tile the data so it fits into our microkernel.
 
-To take advantage of these cache sizes we use `jc` to select a panel of up to 2048 columns. `pc` selects up to 256 `k` values inside of the panel. It calls `pack_b` to fill `packed_b`, which means it copies into a separate buffer that is in the format for the microkernel to read. `packed_b` is at most 2MB which fits into our L2 cache.
+To take advantage of these cache sizes we use `jc` to select a panel of up to 2048 columns. `pc` selects up to 256 `k` values for that panel. It calls `pack_b` to fill `packed_b`, which means it copies into a separate buffer that is in the format for the microkernel to read. `packed_b` is at most 2MB which fits into our L2 cache.
 
 `ir` selects six rows of A, `pack_a_panel` copies at most 6KB into `packed_a` so it fits into our L1 cache. Then `jr` walks the panel 16 columns at a time calling the microkernel. This packing makes the data aligned and helps reuse of the memory and cache.
 
@@ -433,7 +433,39 @@ To take advantage of these cache sizes we use `jc` to select a panel of up to 20
 
 ### Kernel setup: counters, pointers, prefetch, and zeroing
 
-> _Your explanation here._
+The microkernel needs some housekeeping before we start blazing through operations.
+
+We have to stay in the cache at all cost. We cannot go to memory. we make `k_iter` and `k_left`. `k` is the inner index of the matrix multiply which is shared with our matrices A and B. in order to keep them in the registers and cache we divide them into 4 groups. All four can reuse `ymm0/ymm1` for matrix B and `ymm2/ymm3` for matrix A
+
+Then we prefetch all 6 rows to fit into the L1/L2 cache. without this step we would have to read from L3 cache or read from RAM which would suck
+
+The code is small so here is a snipper with comments explaining every line
+
+```c++
+"vmovaps (%[pb]), %%ymm0\n\t" \        // load B's first k row, cols 0..7, into ymm0
+"vmovaps 32(%[pb]), %%ymm1\n\t" \      // load B's first k row, cols 8..15, into ymm1
+"lea (%[ldc], %[ldc], 2), %%rax\n\t" \ // rax = ldc * 3 (three C row strides in bytes)
+"lea (%[c], %%rax, 1), %%rdx\n\t" \    // rdx = c + 3 * ldc, so rdx points at C row 3
+"prefetcht0 (%[c])\n\t" \              // prefetch C row 0 (base c, offset 0)
+"prefetcht0 (%[c], %[ldc], 1)\n\t" \   // prefetch C row 1 (c + 1 * ldc)
+"prefetcht0 (%[c], %[ldc], 2)\n\t" \   // prefetch C row 2 (c + 2 * ldc)
+"prefetcht0 (%%rdx)\n\t" \             // prefetch C row 3 (base rdx, offset 0)
+"prefetcht0 (%%rdx, %[ldc], 1)\n\t" \  // prefetch C row 4 (rdx + 1 * ldc)
+"prefetcht0 (%%rdx, %[ldc], 2)\n\t" \  // prefetch C row 5 (rdx + 2 * ldc)
+```
+
+Then we zero out the registers because if we didn't we would have old data in there that FMA would compute alongside the new data. This also prevents an extra read of C in the case of the first block where there are no partial sums.
+
+```
+ymm4 still holds 7.0 from an old call
+FMA: ymm4 = 2.0 * 3.0 + 7.0 = 13.0   // wrong
+
+with vxorps first:
+ymm4 = 0.0
+FMA: ymm4 = 2.0 * 3.0 + 0.0 = 6.0    // right
+```
+
+On the first k-block we never load C at all, the finished registers just overwrite it.
 
 <div class="mm-widget" data-steps="2,3,4">
   <div class="mm-layout">

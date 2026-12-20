@@ -334,7 +334,7 @@ Here are they ways we will beat NumPy:
 - Tuning microkernel
 - Tuning blocks to our specific cache
 - Packing the data into a format that the kernel can use more efficiently
-- Deferred C accumulation and prefetch
+- Deferred matrix C accumulation and prefetch
 - Aligned page buffers
 
 <style>
@@ -496,7 +496,8 @@ On the first k-block we never load C at all, the finished registers just overwri
 
 ### The unrolled K loop and remainder
 
-> _Your explanation here._
+Four `FMA_STEP` calls are used at the proper offsets for matrix A (0/24/48/72 bytes) and matrix B (64/128/192/256 bytes). This is done so that we have
+zero pointer math in the loop. We do not need to update `pa` and `pb` after every k operation. We use these compile time constants that lets our four steps all stay within the same `pa` and `pb` register.
 
 <div class="mm-widget" data-steps="5,6">
   <div class="mm-layout">
@@ -527,7 +528,7 @@ On the first k-block we never load C at all, the finished registers just overwri
 
 ### FMA_STEP: twelve FMAs per k
 
-> _Your explanation here._
+Now we broadcast matrix A six values into the registers and multiply them against matrix B current row. We then add them into the 12 accumulators and take matrix B next rows and place them in `ymm0/ymm1`
 
 <div class="mm-widget" data-steps="7,8">
   <div class="mm-layout">
@@ -558,7 +559,7 @@ On the first k-block we never load C at all, the finished registers just overwri
 
 ### Epilogue: writing or accumulating into C
 
-> _Your explanation here._
+The epilogue is a term for things that happen after the hot path. After the K loop the `ymm4` through `ymm15` hold the finished tile and now its time to send it back to matrix C.
 
 <div class="mm-widget" data-steps="9,10">
   <div class="mm-layout">

@@ -51,10 +51,10 @@ Verified float32 single-thread results on the Core Ultra 9 285K (median of 5; ve
 
 | N | NumPy/OpenBLAS | Custom C++ (4-loop AVX2+FMA) | Speedup |
 |---:|---:|---:|---:|
-| 1024 | 151.82 GFLOPS | **157.18 GFLOPS** | +3.5% |
-| 2048 | 157.63 GFLOPS | **160.05 GFLOPS** | +1.5% |
-| 4096 | 159.21 GFLOPS | **160.69 GFLOPS** | +0.9% |
-| 8192 | 161.07 GFLOPS | **161.72 GFLOPS** | +0.4% |
+| 1024 | 159.07 GFLOPS | **170.27 GFLOPS** | +7.0% |
+| 2048 | 164.65 GFLOPS | **169.83 GFLOPS** | +3.1% |
+| 4096 | 167.69 GFLOPS | **170.98 GFLOPS** | +2.0% |
+| 8192 | 169.12 GFLOPS | **171.05 GFLOPS** | +1.1% |
 
 For comparable results:
 

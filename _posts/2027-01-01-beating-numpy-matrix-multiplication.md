@@ -318,10 +318,10 @@ Results on an Intel Core Ultra 9 285K (NumPy 2.3.4, OpenBLAS 0.3.30, float32, 1 
 
 | N | Median time (s) | GFLOPS |
 |---:|---:|---:|
-| 1024 | 0.014482 | 148.29 |
-| 2048 | 0.107986 | 159.09 |
-| 4096 | 0.873380 | 157.36 |
-| 8192 | 6.874747 | 159.93 |
+| 1024 | 0.013500 | 159.07 |
+| 2048 | 0.104341 | 164.65 |
+| 4096 | 0.819589 | 167.69 |
+| 8192 | 6.501420 | 169.12 |
 
 Pretty good NumPy but we can beat this even if it kills us.
 
@@ -590,11 +590,24 @@ The epilogue is a term for things that happen after the hot path. After the K lo
 
 ### Why this is fast
 
-> _Your explanation here._
+The K loop keeps the FMA execution pipeline hot. Each k does 12 FMA vector operations. This is pretty fast at 192 FLOPS. So for one core at 6 cycles you get 32 FLOPs per cycle which amounts to ~172 GFLOPs at 5.4 GHz.
 
-<div class="mm-figure">
-<svg viewBox="0 0 540 256" role="img" aria-label="Twelve vector FMAs issued over six cycles on two FMA ports"><rect width="540" height="256" fill="#10161d"/><text x="20" y="30" font-family="sans-serif" font-size="18" font-weight="700" fill="#e6edf3">12 vector FMAs per k on 2 FMA ports = 6 cycles</text><text x="20" y="88" font-family="monospace" font-size="14" fill="#4db0ff">port 0</text><text x="20" y="140" font-family="monospace" font-size="14" fill="#7bd88f">port 1</text><text x="133" y="52" text-anchor="middle" font-family="monospace" font-size="14" fill="#8899a6">cycle 1</text><rect x="102" y="68" width="62" height="36" rx="4" fill="#4db0ff" fill-opacity="0.22" stroke="#4db0ff" stroke-width="1.5"/><text x="133" y="91" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm4</text><rect x="102" y="120" width="62" height="36" rx="4" fill="#7bd88f" fill-opacity="0.22" stroke="#7bd88f" stroke-width="1.5"/><text x="133" y="143" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm5</text><text x="203" y="52" text-anchor="middle" font-family="monospace" font-size="14" fill="#8899a6">cycle 2</text><rect x="172" y="68" width="62" height="36" rx="4" fill="#4db0ff" fill-opacity="0.22" stroke="#4db0ff" stroke-width="1.5"/><text x="203" y="91" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm6</text><rect x="172" y="120" width="62" height="36" rx="4" fill="#7bd88f" fill-opacity="0.22" stroke="#7bd88f" stroke-width="1.5"/><text x="203" y="143" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm7</text><text x="273" y="52" text-anchor="middle" font-family="monospace" font-size="14" fill="#8899a6">cycle 3</text><rect x="242" y="68" width="62" height="36" rx="4" fill="#4db0ff" fill-opacity="0.22" stroke="#4db0ff" stroke-width="1.5"/><text x="273" y="91" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm8</text><rect x="242" y="120" width="62" height="36" rx="4" fill="#7bd88f" fill-opacity="0.22" stroke="#7bd88f" stroke-width="1.5"/><text x="273" y="143" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm9</text><text x="343" y="52" text-anchor="middle" font-family="monospace" font-size="14" fill="#8899a6">cycle 4</text><rect x="312" y="68" width="62" height="36" rx="4" fill="#4db0ff" fill-opacity="0.22" stroke="#4db0ff" stroke-width="1.5"/><text x="343" y="91" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm10</text><rect x="312" y="120" width="62" height="36" rx="4" fill="#7bd88f" fill-opacity="0.22" stroke="#7bd88f" stroke-width="1.5"/><text x="343" y="143" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm11</text><text x="413" y="52" text-anchor="middle" font-family="monospace" font-size="14" fill="#8899a6">cycle 5</text><rect x="382" y="68" width="62" height="36" rx="4" fill="#4db0ff" fill-opacity="0.22" stroke="#4db0ff" stroke-width="1.5"/><text x="413" y="91" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm12</text><rect x="382" y="120" width="62" height="36" rx="4" fill="#7bd88f" fill-opacity="0.22" stroke="#7bd88f" stroke-width="1.5"/><text x="413" y="143" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm13</text><text x="483" y="52" text-anchor="middle" font-family="monospace" font-size="14" fill="#8899a6">cycle 6</text><rect x="452" y="68" width="62" height="36" rx="4" fill="#4db0ff" fill-opacity="0.22" stroke="#4db0ff" stroke-width="1.5"/><text x="483" y="91" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm14</text><rect x="452" y="120" width="62" height="36" rx="4" fill="#7bd88f" fill-opacity="0.22" stroke="#7bd88f" stroke-width="1.5"/><text x="483" y="143" text-anchor="middle" font-family="monospace" font-size="15" font-weight="700" fill="#e6edf3">ymm15</text><text x="20" y="204" font-family="monospace" font-size="15" fill="#c9d4df">12 vector FMAs per k = 192 FLOPs, issued in 6 cycles</text><text x="20" y="232" font-family="monospace" font-size="15" fill="#c9d4df">4 unrolled k steps = 48 FMAs = 24 cycles per iteration</text></svg>
-</div>
+The other factors are that matrix A and matrix B loads are 6 broadcasts and 2 vector loads per k. These are packed in a way that allows them to fit into the L1 and L2 cache. Matrix C is never touched at all during this process. Only once all the operations are complete is matrix C touched. OpenBLAS does similar work that we have done the only difference is that we have tailored for our specific hardware
+
+### Moment of Truth: Custom Kernels vs NumPy
+
+Both benchmarks are locked to a single thread and pinned to core 3 on the Core Ultra 9 285K. Data is the same float32 matrices, one warm-up run plus the median of 5 timed runs.
+
+| N | NumPy time (s) | NumPy GFLOPS | C++ time (s) | C++ GFLOPS | Speedup |
+|---:|---:|---:|---:|---:|---:|
+| 1024 | 0.013500 | 159.07 | 0.012612 | 170.27 | +7.0% |
+| 2048 | 0.104341 | 164.65 | 0.101159 | 169.83 | +3.1% |
+| 4096 | 0.819589 | 167.69 | 0.803813 | 170.98 | +2.0% |
+| 8192 | 6.501420 | 169.12 | 6.428117 | 171.05 | +1.1% |
+
+We did it! we stomped NumPy to the curb even though some of these are pretty close as N grows. Remember the goal was for us to win, we only had to barely beat NumPy in order to succeed. NumPy is very well optimized and obviously this code only works for this hardware. NumPy is general and can work with all hardware which is why it makes these trade-offs. It can't write custom kernels for every hardware device.
+
+Hopefully this exercise gets you thinking and in your job there may be times where you need custom kernels or hardware specific optimizations. It's important to understand these concepts and be able to push your hardware. This can really open up a lot of opportunities for you. Think about how custom kernels can be used in gpu application or inference engines. There is so much potential with modern hardware. The goal is to strive to make great solutions to our problems. Don't fear the kernel, embrace the power.
 
 <script>
 (() => {

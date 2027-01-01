@@ -5,18 +5,19 @@ date: 2027-01-01
 categories: ML
 topic: Software Engineering
 description: "Get in we are beating NumPy"
+image: /assets/images/social/beating-numpy-matrix-multiplication.png
 ---
 
-NumPy is fast, but we can go faster. NumPy uses an optimized library called BLAS and LAPACK. These originally were written in FORTRAN but today
-in NumPy they get used in optimized C libs. There are different flavor of BLAS like OpenBLAS, BLIS, Intel MKL and others.
+NumPy is fast, but we can go faster. NumPy calls into optimized BLAS libraries (like OpenBLAS) for matrix multiplication. BLAS originally was written in FORTRAN but today
+NumPy uses optimized C libraries. There are different flavors of BLAS like OpenBLAS, BLIS, Intel MKL and others.
 
 They are well optimized and even some of the assembly code was hand modified to make it even more performant. If NumPy is so optimized calling these
 libraries then is there any hope to beat out their matrix multiplication? Let's take it for a ride and try.
 
 ## Matrix Multiplication
 
-Matrix multiplication of an `NxN` matrix is `O(n^3)`. This means its pretty slow in the worst case which is way its been so optimized for modern hardware.
-There are technically better algorithms used for matrix multiplication that can get as low as `O(n^2.371339)` but due to stability and modern hardware optimizations its better to stick with the traditional approach.
+Matrix multiplication of an `NxN` matrix is `O(n^3)`. This means it's pretty slow in the worst case which is why it's been so optimized for modern hardware.
+There are technically better algorithms used for matrix multiplication that can get as low as `O(n^2.371339)` but due to stability and modern hardware optimizations it's better to stick with the traditional approach.
 
 <div id="matmul-complexity-demo" style="max-width:900px;margin:1rem auto;padding:0.9rem;border:1px solid #444;border-radius:10px;">
   <canvas id="matmul-complexity-canvas" width="880" height="420" style="width:100%;height:auto;display:block;border-radius:6px;background:#10161d;"></canvas>
@@ -327,9 +328,9 @@ Pretty good NumPy but we can beat this even if it kills us.
 
 ## Rev up the kernels
 
-NumPy is built to work on all machines and hardware configurations. It's fast and in order to beat it we need to use our hardware in a more optimal way. All of these optimizations will be done for my CPU (Intel Core Ultra 9 285K)
+NumPy is built to work on all machines and hardware configurations. It's fast and in order to beat it we need to use our hardware in a more optimal way. All of these optimizations will be done for my CPU (Intel Core Ultra 9 285K).
 
-Here are they ways we will beat NumPy:
+Here are the ways we will beat NumPy:
 
 - Tuning microkernel
 - Tuning blocks to our specific cache
@@ -435,11 +436,11 @@ To take advantage of these cache sizes we use `jc` to select a panel of up to 20
 
 The microkernel needs some housekeeping before we start blazing through operations.
 
-We have to stay in the cache at all cost. We cannot go to memory. we make `k_iter` and `k_left`. `k` is the inner index of the matrix multiply which is shared with our matrices A and B. in order to keep them in the registers and cache we divide them into 4 groups. All four can reuse `ymm0/ymm1` for matrix B and `ymm2/ymm3` for matrix A
+We have to stay in the cache at all cost. We cannot go to memory. We make `k_iter` and `k_left`. `k` is the inner index of the matrix multiply which is shared with our matrices A and B. To unroll the loop by 4 we divide `k` into groups of 4 with `k_iter = kc / 4`. All four unrolled steps reuse `ymm0/ymm1` for matrix B and `ymm2/ymm3` for matrix A
 
-Then we prefetch all 6 rows to fit into the L1/L2 cache. without this step we would have to read from L3 cache or read from RAM which would suck
+Then we prefetch all 6 rows of C to fit into the L1/L2 cache. Without this step we would have to read from L3 cache or read from RAM which would suck
 
-The code is small so here is a snipper with comments explaining every line
+The code is small so here is a snippet with comments explaining every line
 
 ```c++
 "vmovaps (%[pb]), %%ymm0\n\t" \        // load B's first k row, cols 0..7, into ymm0
@@ -456,7 +457,7 @@ The code is small so here is a snipper with comments explaining every line
 
 Then we zero out the registers because if we didn't we would have old data in there that FMA would compute alongside the new data. This also prevents an extra read of C in the case of the first block where there are no partial sums.
 
-```
+```text
 ymm4 still holds 7.0 from an old call
 FMA: ymm4 = 2.0 * 3.0 + 7.0 = 13.0   // wrong
 
@@ -497,7 +498,7 @@ On the first k-block we never load C at all, the finished registers just overwri
 ### The unrolled K loop and remainder
 
 Four `FMA_STEP` calls are used at the proper offsets for matrix A (0/24/48/72 bytes) and matrix B (64/128/192/256 bytes). This is done so that we have
-zero pointer math in the loop. We do not need to update `pa` and `pb` after every k operation. We use these compile time constants that lets our four steps all stay within the same `pa` and `pb` register.
+zero pointer math in the loop. We do not need to update `pa` and `pb` after every k operation. We use these compile time constants that let our four steps share the same `pa` and `pb` registers.
 
 <div class="mm-widget" data-steps="5,6">
   <div class="mm-layout">
@@ -528,7 +529,7 @@ zero pointer math in the loop. We do not need to update `pa` and `pb` after ever
 
 ### FMA_STEP: twelve FMAs per k
 
-Now we broadcast matrix A six values into the registers and multiply them against matrix B current row. We then add them into the 12 accumulators and take matrix B next rows and place them in `ymm0/ymm1`
+Now we broadcast matrix A's six values into the registers and multiply them against matrix B's current row. We then add them into the 12 accumulators and load matrix B's next k row into `ymm0` and `ymm1`.
 
 <div class="mm-widget" data-steps="7,8">
   <div class="mm-layout">
@@ -559,7 +560,7 @@ Now we broadcast matrix A six values into the registers and multiply them agains
 
 ### Epilogue: writing or accumulating into C
 
-The epilogue is a term for things that happen after the hot path. After the K loop the `ymm4` through `ymm15` hold the finished tile and now its time to send it back to matrix C.
+The epilogue is a term for things that happen after the hot path. After the K loop `ymm4` through `ymm15` hold the finished tile and now it's time to write it back into matrix C.
 
 <div class="mm-widget" data-steps="9,10">
   <div class="mm-layout">
@@ -590,9 +591,9 @@ The epilogue is a term for things that happen after the hot path. After the K lo
 
 ### Why this is fast
 
-The K loop keeps the FMA execution pipeline hot. Each k does 12 FMA vector operations. This is pretty fast at 192 FLOPS. So for one core at 6 cycles you get 32 FLOPs per cycle which amounts to ~172 GFLOPs at 5.4 GHz.
+The K loop keeps the FMA execution pipeline hot. Each k does 12 FMA vector operations. That is 192 FLOPs per k. With two FMA ports that takes 6 cycles, so for one core you get 32 FLOPs per cycle which amounts to ~172.8 GFLOPS at 5.4 GHz.
 
-The other factors are that matrix A and matrix B loads are 6 broadcasts and 2 vector loads per k. These are packed in a way that allows them to fit into the L1 and L2 cache. Matrix C is never touched at all during this process. Only once all the operations are complete is matrix C touched. OpenBLAS does similar work that we have done the only difference is that we have tailored for our specific hardware
+The other factor is that the A and B loads are 6 broadcasts and 2 vector loads per k. These are packed in a way that allows them to fit into the L1 and L2 cache. Matrix C is never touched at all during this process. Only once all the operations are complete is matrix C touched. OpenBLAS does similar work. The only difference is that ours is tailored to our specific hardware.
 
 ### Moment of Truth: Custom Kernels vs NumPy
 
@@ -605,9 +606,13 @@ Both benchmarks are locked to a single thread and pinned to core 3 on the Core U
 | 4096 | 0.819589 | 167.69 | 0.803813 | 170.98 | +2.0% |
 | 8192 | 6.501420 | 169.12 | 6.428117 | 171.05 | +1.1% |
 
-We did it! we stomped NumPy to the curb even though some of these are pretty close as N grows. Remember the goal was for us to win, we only had to barely beat NumPy in order to succeed. NumPy is very well optimized and obviously this code only works for this hardware. NumPy is general and can work with all hardware which is why it makes these trade-offs. It can't write custom kernels for every hardware device.
+The C++ benchmark is compiled with `g++ -O3 -march=native -mavx2 -mfma -std=c++20` and verified against a naive triple-loop reference on `N = 64, 128, 137, 300` (`max_abs_err <= 1.14e-5`). Both use float32 with no BLAS library in the C++ path. At `N = 8192` the two are close to the ~172.8 GFLOPS single-core ceiling.
 
-Hopefully this exercise gets you thinking and in your job there may be times where you need custom kernels or hardware specific optimizations. It's important to understand these concepts and be able to push your hardware. This can really open up a lot of opportunities for you. Think about how custom kernels can be used in gpu application or inference engines. There is so much potential with modern hardware. The goal is to strive to make great solutions to our problems. Don't fear the kernel, embrace the power.
+We did it! We stomped NumPy to the curb even though some of these are pretty close as N grows. Remember the goal was for us to win, we only had to barely beat NumPy in order to succeed. NumPy is very well optimized and obviously this code only works for this hardware. NumPy is general and can work with all hardware which is why it makes these trade-offs. It can't write custom kernels for every hardware device.
+
+Hopefully this exercise gets you thinking and in your job there may be times where you need custom kernels or hardware specific optimizations. It's important to understand these concepts and be able to push your hardware. This can really open up a lot of opportunities for you. Think about how custom kernels can be used in GPU applications or inference engines. There is so much potential with modern hardware. The goal is to strive to make great solutions to our problems. Don't fear the kernel, embrace the power.
+
+[Code used in Article](https://github.com/hinsonan/hinsonan.github.io/tree/master/code_examples/beating_numpy_matrix_multiplication)
 
 <script>
 (() => {
